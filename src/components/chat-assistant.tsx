@@ -80,8 +80,9 @@ export function ChatAssistant() {
       <div className="border-b border-zinc-200/80 px-5 py-4 dark:border-zinc-800">
         <h2 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">AI assistant</h2>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Ask coding or general questions. Uses OpenAI when <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">OPENAI_API_KEY</code> is set;
-          otherwise a mock stream runs locally.
+          Ask coding or general questions. Powered by Google Gemini when{" "}
+          <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">GEMINI_API_KEY</code> is set in{" "}
+          <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">.env.local</code>; otherwise a local mock stream runs.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {EXAMPLES.map((ex) => (

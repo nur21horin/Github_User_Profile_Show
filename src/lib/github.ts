@@ -1,6 +1,9 @@
+import { TOP_REPO_COUNT } from "@/lib/constants";
 import type { GitHubProfilePayload, GitHubRepo, GitHubUser } from "@/lib/types/github";
 
 const USER_AGENT = "GitHubUsersearch/1.0 (Next.js; +https://github.com)";
+
+const MAX_REPO_PAGES = 20;
 
 function headers(): HeadersInit {
   const h: Record<string, string> = {
@@ -22,6 +25,26 @@ function parseRateLimit(res: Response) {
     limit: limit != null ? Number(limit) : null,
     reset: reset != null ? Number(reset) * 1000 : null,
   };
+}
+
+async function fetchAllUserRepos(login: string): Promise<{ repos: GitHubRepo[]; rate: ReturnType<typeof parseRateLimit> }> {
+  const collected: GitHubRepo[] = [];
+  let lastRate = { remaining: null as number | null, limit: null as number | null, reset: null as number | null };
+
+  for (let page = 1; page <= MAX_REPO_PAGES; page++) {
+    const res = await fetch(
+      `https://api.github.com/users/${encodeURIComponent(login)}/repos?per_page=100&page=${page}&sort=updated&direction=desc`,
+      { headers: headers(), next: { revalidate: 60 } }
+    );
+    lastRate = parseRateLimit(res);
+    if (!res.ok) break;
+    const chunk = (await res.json()) as GitHubRepo[];
+    if (!chunk.length) break;
+    collected.push(...chunk);
+    if (chunk.length < 100) break;
+  }
+
+  return { repos: collected, rate: lastRate };
 }
 
 export async function fetchGitHubProfile(
@@ -56,30 +79,14 @@ export async function fetchGitHubProfile(
 
   const user = (await userRes.json()) as GitHubUser;
 
-  const reposRes = await fetch(
-    `https://api.github.com/users/${encodeURIComponent(trimmed)}/repos?per_page=100&sort=updated`,
-    { headers: headers(), next: { revalidate: 60 } }
-  );
-  const reposRate = parseRateLimit(reposRes);
+  const { repos: rawList, rate: reposRate } = await fetchAllUserRepos(trimmed);
 
-  if (!reposRes.ok) {
-    return {
-      ok: false,
-      status: reposRes.status,
-      message: "Could not load repositories",
-      rateLimit: {
-        remaining: reposRate.remaining ?? rateLimit.remaining,
-        limit: reposRate.limit ?? rateLimit.limit,
-        reset: reposRate.reset ?? rateLimit.reset,
-      },
-    };
-  }
-
-  const reposJson = (await reposRes.json()) as GitHubRepo[];
-  const topRepos = reposJson
+  const sorted = rawList
     .filter((r) => !r.fork && !r.archived)
-    .sort((a, b) => b.stargazers_count - a.stargazers_count)
-    .slice(0, 8);
+    .sort((a, b) => b.stargazers_count - a.stargazers_count || a.name.localeCompare(b.name));
+
+  const allRepos = sorted;
+  const topRepos = sorted.slice(0, TOP_REPO_COUNT);
 
   const mergedRemaining =
     rateLimit.remaining != null && reposRate.remaining != null
@@ -91,6 +98,7 @@ export async function fetchGitHubProfile(
     data: {
       user,
       repos: topRepos,
+      allRepos,
       rateLimit: {
         remaining: mergedRemaining,
         limit: rateLimit.limit ?? reposRate.limit,

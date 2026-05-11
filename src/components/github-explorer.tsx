@@ -1,6 +1,7 @@
 "use client";
 
 import type { GitHubProfilePayload } from "@/lib/types/github";
+import { DEFAULT_GITHUB_USERNAME } from "@/lib/constants";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CompareUsers } from "@/components/compare-users";
@@ -29,7 +30,7 @@ function writeSaved(entries: SavedEntry[]) {
 }
 
 export function GitHubExplorer() {
-  const [query, setQuery] = useState("octocat");
+  const [query, setQuery] = useState(DEFAULT_GITHUB_USERNAME);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GitHubProfilePayload | null>(null);
@@ -73,7 +74,7 @@ export function GitHubExplorer() {
 
   useEffect(() => {
     const t = window.setTimeout(() => {
-      void load("octocat");
+      void load(DEFAULT_GITHUB_USERNAME);
     }, 0);
     return () => window.clearTimeout(t);
   }, [load]);
@@ -158,7 +159,14 @@ export function GitHubExplorer() {
       )}
 
       {loading && <GitHubProfileSkeleton />}
-      {!loading && data?.user && <GitHubProfilePanel data={data} onSave={toggleSave} saved={savedSet.has(data.user.login.toLowerCase())} />}
+      {!loading && data?.user && (
+        <GitHubProfilePanel
+          key={data.user.id}
+          data={data}
+          onSave={toggleSave}
+          saved={savedSet.has(data.user.login.toLowerCase())}
+        />
+      )}
 
       <CompareUsers />
     </div>

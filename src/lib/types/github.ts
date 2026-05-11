@@ -28,7 +28,10 @@ export type GitHubRepo = {
 
 export type GitHubProfilePayload = {
   user: GitHubUser;
+  /** Top repositories by stars (same as first slice of `allRepos`). */
   repos: GitHubRepo[];
+  /** All loaded public repos (non-fork, non-archived), sorted by stars desc. */
+  allRepos: GitHubRepo[];
   rateLimit: {
     remaining: number | null;
     limit: number | null;

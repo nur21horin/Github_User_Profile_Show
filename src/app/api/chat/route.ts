@@ -1,9 +1,9 @@
-import OpenAI from "openai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
 const MOCK_REPLY =
-  "This is a **mock response** because `OPENAI_API_KEY` is not set. Add your key in `.env.local` to enable live answers from OpenAI.\n\nYou asked something like a coding assistant would answer — try questions such as “Explain React hooks” or “What is Next.js?” once the API key is configured.";
+  "This is a **mock response** because `GEMINI_API_KEY` is not set. Add your Google AI Studio key to `.env.local` as `GEMINI_API_KEY`, then restart the dev server.\n\nTry questions like “Explain React hooks” or “What is Next.js?” once configured.";
 
 function encodeStream(chunks: string[]) {
   const encoder = new TextEncoder();
@@ -23,56 +23,72 @@ function mockStream(userText: string) {
   return encodeStream(chunks.map((w, i) => (i === 0 ? w : " " + w)));
 }
 
+function toGeminiHistory(messages: ChatMessage[]) {
+  const history: { role: "user" | "model"; parts: { text: string }[] }[] = [];
+  for (let i = 0; i < messages.length - 1; i++) {
+    const m = messages[i];
+    if (m.role === "user") history.push({ role: "user", parts: [{ text: m.content }] });
+    else if (m.role === "assistant") history.push({ role: "model", parts: [{ text: m.content }] });
+  }
+  return history;
+}
+
+function textStreamFromGeminiStream(stream: AsyncIterable<{ text: () => string }>) {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    async start(controller) {
+      try {
+        for await (const chunk of stream) {
+          const text = chunk.text();
+          if (text) controller.enqueue(encoder.encode(text));
+        }
+      } catch (e) {
+        controller.enqueue(encoder.encode(`\n\n_Error: ${e instanceof Error ? e.message : "Gemini stream failed"}_`));
+      } finally {
+        controller.close();
+      }
+    },
+  });
+}
+
 export async function POST(req: Request) {
   const body = (await req.json()) as { messages?: ChatMessage[] };
-  const messages = body.messages?.filter((m) => m.role && m.content) ?? [];
+  const raw = body.messages?.filter((m) => m.content && (m.role === "user" || m.role === "assistant")) ?? [];
 
-  if (!messages.length) {
+  if (!raw.length) {
     return new Response(JSON.stringify({ error: "messages required" }), {
       status: 400,
       headers: { "Content-Type": "application/json" },
     });
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  const last = raw[raw.length - 1];
+  if (last.role !== "user") {
+    return new Response(JSON.stringify({ error: "last message must be from user" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey) {
-    const lastUser = [...messages].reverse().find((m) => m.role === "user");
-    return new Response(mockStream(lastUser?.content ?? ""), {
+    return new Response(mockStream(last.content), {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
 
-  const openai = new OpenAI({ apiKey });
-  const stream = await openai.chat.completions.create({
-    model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are a concise, accurate coding and general assistant. Use markdown for code blocks when helpful.",
-      },
-      ...messages,
-    ],
-    stream: true,
+  const genAI = new GoogleGenerativeAI(apiKey);
+  const model = genAI.getGenerativeModel({
+    model: process.env.GEMINI_MODEL ?? "gemini-2.0-flash",
+    systemInstruction:
+      "You are a concise, accurate coding and general assistant. Use markdown for code blocks when helpful.",
   });
 
-  const encoder = new TextEncoder();
-  const readable = new ReadableStream({
-    async start(controller) {
-      try {
-        for await (const chunk of stream) {
-          const text = chunk.choices[0]?.delta?.content ?? "";
-          if (text) controller.enqueue(encoder.encode(text));
-        }
-      } catch (e) {
-        controller.enqueue(encoder.encode(`\n\n_Error: ${e instanceof Error ? e.message : "stream failed"}_`));
-      } finally {
-        controller.close();
-      }
-    },
-  });
+  const history = toGeminiHistory(raw);
+  const chat = model.startChat({ history });
+  const result = await chat.sendMessageStream(last.content);
 
-  return new Response(readable, {
+  return new Response(textStreamFromGeminiStream(result.stream), {
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
 }
