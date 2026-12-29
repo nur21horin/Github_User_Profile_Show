@@ -1,3 +1,5 @@
+import type { RepositoryHealthSummary } from "@/lib/types/repository-health";
+
 export type RepositoryLanguageEntry = {
   name: string;
   bytes: number;
@@ -26,6 +28,7 @@ export type LanguageIntelligenceData = {
   totalLanguageBytes: number;
   languages: RepositoryLanguageEntry[];
   repositories: RepositoryLanguageAnalysis[];
+  repositoryHealth: RepositoryHealthSummary;
   coverageComplete: boolean;
   coverageNotes: string[];
 };

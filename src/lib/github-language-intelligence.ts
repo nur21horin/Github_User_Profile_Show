@@ -7,22 +7,39 @@ import type {
   RepositoryLanguageEntry,
   UnanalyzedRepository,
 } from "@/lib/types/language-intelligence";
+import type {
+  RepositoryHealthRecord,
+  RepositoryHealthSummary,
+} from "@/lib/types/repository-health";
+import {
+  analyzeRepositoryHealth,
+  summarizeRepositoryHealth,
+} from "@/lib/repository-health";
 
 const GRAPHQL_ENDPOINT = "https://api.github.com/graphql";
 const REPOSITORY_PAGE_SIZE = 20;
 const MAX_REPOSITORY_PAGES = 100;
 const MAX_LANGUAGES_PER_REPOSITORY = 100;
 const USER_AGENT = "GitHubUsersearch/1.0 (Next.js; +https://github.com)";
-
 type LanguageNode = { name?: string | null };
 type LanguageEdge = { size?: number | null; node?: LanguageNode | null };
+type TreeEntry = { name?: string | null; type?: string | null };
+type TreeNode = { entries?: (TreeEntry | null)[] | null };
 type RepositoryNode = {
   id?: string | null;
   nameWithOwner?: string | null;
   url?: string | null;
   isFork?: boolean | null;
+  isArchived?: boolean | null;
+  isEmpty?: boolean | null;
   visibility?: string | null;
   owner?: { login?: string | null } | null;
+  description?: string | null;
+  licenseInfo?: { spdxId?: string | null; name?: string | null } | null;
+  pushedAt?: string | null;
+  rootTree?: TreeNode | null;
+  githubTree?: TreeNode | null;
+  docsTree?: TreeNode | null;
   languages?: {
     totalSize?: number | null;
     edges?: (LanguageEdge | null)[] | null;
@@ -46,7 +63,10 @@ type GraphQLPage = {
 };
 
 export class GitHubLanguageIntelligenceError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
     super(message);
     this.name = "GitHubLanguageIntelligenceError";
   }
@@ -75,8 +95,22 @@ function buildRepositoryQuery() {
           nameWithOwner
           url
           isFork
+          isArchived
+          isEmpty
           visibility
           owner { login }
+          description
+          licenseInfo { spdxId name }
+          pushedAt
+          rootTree: object(expression: "HEAD:") {
+            ... on Tree { entries { name type } }
+          }
+          githubTree: object(expression: "HEAD:.github") {
+            ... on Tree { entries { name } }
+          }
+          docsTree: object(expression: "HEAD:docs") {
+            ... on Tree { entries { name } }
+          }
           languages(first: ${MAX_LANGUAGES_PER_REPOSITORY}, orderBy: { field: SIZE, direction: DESC }) {
             totalSize
             edges { size node { name } }
@@ -89,7 +123,14 @@ function buildRepositoryQuery() {
   }`;
 }
 
-function recordRateLimit(page: GraphQLPage, current: { remaining: number | null; limit: number | null; reset: number | null }) {
+function recordRateLimit(
+  page: GraphQLPage,
+  current: {
+    remaining: number | null;
+    limit: number | null;
+    reset: number | null;
+  },
+) {
   const rateLimit = page.data?.rateLimit;
   return {
     remaining: rateLimit?.remaining ?? current.remaining,
@@ -98,7 +139,9 @@ function recordRateLimit(page: GraphQLPage, current: { remaining: number | null;
   };
 }
 
-function languageEntries(edges: (LanguageEdge | null)[]): RepositoryLanguageEntry[] | null {
+function languageEntries(
+  edges: (LanguageEdge | null)[],
+): RepositoryLanguageEntry[] | null {
   const entries: RepositoryLanguageEntry[] = [];
   for (const edge of edges) {
     const name = edge?.node?.name;
@@ -109,7 +152,10 @@ function languageEntries(edges: (LanguageEdge | null)[]): RepositoryLanguageEntr
   return entries;
 }
 
-function makePublicRepositoryAnalysis(repository: RepositoryNode, login: string): RepositoryLanguageAnalysis | null {
+function makePublicRepositoryAnalysis(
+  repository: RepositoryNode,
+  login: string,
+): RepositoryLanguageAnalysis | null {
   if (
     repository.visibility !== "PUBLIC" ||
     repository.isFork !== false ||
@@ -128,7 +174,9 @@ function makePublicRepositoryAnalysis(repository: RepositoryNode, login: string)
   };
 }
 
-async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageIntelligenceData> {
+async function fetchPublicLanguageIntelligence(
+  login: string,
+): Promise<LanguageIntelligenceData> {
   const token = process.env.GITHUB_TOKEN?.trim();
   if (!token) {
     throw new GitHubLanguageIntelligenceError(
@@ -140,14 +188,20 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
   const query = buildRepositoryQuery();
   const repositories = new Map<string, RepositoryLanguageAnalysis>();
   const repositoriesNotAnalyzed: UnanalyzedRepository[] = [];
+  const repositoryHealthRecords = new Map<string, RepositoryHealthRecord>();
   const coverageNotes = new Set<string>();
   const languageBytes = new Map<string, number>();
+  const evaluatedAt = new Date();
   let totalEligibleRepositories: number | null = null;
   let cursor: string | null = null;
   let pagesFetched = 0;
   let paginationComplete = false;
   let partialGraphQLErrors = false;
-  let rateLimit = { remaining: null as number | null, limit: null as number | null, reset: null as number | null };
+  let rateLimit = {
+    remaining: null as number | null,
+    limit: null as number | null,
+    reset: null as number | null,
+  };
 
   while (pagesFetched < MAX_REPOSITORY_PAGES) {
     let response: Response;
@@ -165,23 +219,39 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
       });
     } catch {
       if (pagesFetched === 0) {
-        throw new GitHubLanguageIntelligenceError("Unable to reach GitHub GraphQL.", 502);
+        throw new GitHubLanguageIntelligenceError(
+          "Unable to reach GitHub GraphQL.",
+          502,
+        );
       }
-      coverageNotes.add("GitHub could not return every repository page; remaining repositories are uncounted.");
+      coverageNotes.add(
+        "GitHub could not return every repository page; remaining repositories are uncounted.",
+      );
       break;
     }
 
     if (response.status === 401) {
-      throw new GitHubLanguageIntelligenceError("GitHub rejected GITHUB_TOKEN. Check that it is valid.", 401);
+      throw new GitHubLanguageIntelligenceError(
+        "GitHub rejected GITHUB_TOKEN. Check that it is valid.",
+        401,
+      );
     }
     if (response.status === 403) {
-      throw new GitHubLanguageIntelligenceError("GitHub denied the request or its GraphQL rate limit was reached.", 403);
+      throw new GitHubLanguageIntelligenceError(
+        "GitHub denied the request or its GraphQL rate limit was reached.",
+        403,
+      );
     }
     if (!response.ok) {
       if (pagesFetched === 0) {
-        throw new GitHubLanguageIntelligenceError(`GitHub GraphQL request failed (${response.status}).`, 502);
+        throw new GitHubLanguageIntelligenceError(
+          `GitHub GraphQL request failed (${response.status}).`,
+          502,
+        );
       }
-      coverageNotes.add("GitHub could not return every repository page; remaining repositories are uncounted.");
+      coverageNotes.add(
+        "GitHub could not return every repository page; remaining repositories are uncounted.",
+      );
       break;
     }
 
@@ -190,9 +260,14 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
       page = (await response.json()) as GraphQLPage;
     } catch {
       if (pagesFetched === 0) {
-        throw new GitHubLanguageIntelligenceError("GitHub returned an invalid GraphQL response.", 502);
+        throw new GitHubLanguageIntelligenceError(
+          "GitHub returned an invalid GraphQL response.",
+          502,
+        );
       }
-      coverageNotes.add("GitHub returned an invalid response for a later repository page.");
+      coverageNotes.add(
+        "GitHub returned an invalid response for a later repository page.",
+      );
       break;
     }
     rateLimit = recordRateLimit(page, rateLimit);
@@ -200,16 +275,33 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
 
     if (page.errors?.length) {
       partialGraphQLErrors = true;
-      coverageNotes.add("GitHub returned partial GraphQL errors; some repository language checks may be unavailable.");
+      coverageNotes.add(
+        "GitHub returned partial GraphQL errors; some repository language checks may be unavailable.",
+      );
       if (!page.data?.user && pagesFetched === 1) {
         const message = page.errors.map((error) => error.message).join("; ");
         if (/could not resolve to a user|user not found/i.test(message)) {
-          throw new GitHubLanguageIntelligenceError("GitHub user not found.", 404);
+          throw new GitHubLanguageIntelligenceError(
+            "GitHub user not found.",
+            404,
+          );
         }
-        if (page.errors.some((error) => error.type === "RATE_LIMITED" || /rate limit/i.test(error.message))) {
-          throw new GitHubLanguageIntelligenceError("GitHub GraphQL rate limit exceeded. Try again after it resets.", 403);
+        if (
+          page.errors.some(
+            (error) =>
+              error.type === "RATE_LIMITED" ||
+              /rate limit/i.test(error.message),
+          )
+        ) {
+          throw new GitHubLanguageIntelligenceError(
+            "GitHub GraphQL rate limit exceeded. Try again after it resets.",
+            403,
+          );
         }
-        throw new GitHubLanguageIntelligenceError("GitHub could not retrieve public repository language data.", 502);
+        throw new GitHubLanguageIntelligenceError(
+          "GitHub could not retrieve public repository language data.",
+          502,
+        );
       }
     }
 
@@ -219,25 +311,50 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
     }
     const connection = user?.repositories;
     if (!connection) {
-      coverageNotes.add("A repository page was missing from GitHub's response.");
+      coverageNotes.add(
+        "A repository page was missing from GitHub's response.",
+      );
       break;
     }
 
     totalEligibleRepositories ??= connection.totalCount ?? null;
     for (const repository of connection.nodes ?? []) {
       if (!repository) {
-        coverageNotes.add("GitHub returned an unnamed repository entry that could not be analyzed.");
+        coverageNotes.add(
+          "GitHub returned an unnamed repository entry that could not be analyzed.",
+        );
         continue;
       }
       const safeRepository = makePublicRepositoryAnalysis(repository, login);
       if (!safeRepository) {
-        coverageNotes.add("A repository failed the public, owner, or non-fork safety check and was excluded.");
+        coverageNotes.add(
+          "A repository failed the public, owner, or non-fork safety check and was excluded.",
+        );
         continue;
       }
       if (repositories.has(safeRepository.nameWithOwner)) continue;
 
+      repositoryHealthRecords.set(
+        safeRepository.nameWithOwner,
+        analyzeRepositoryHealth({
+          nameWithOwner: safeRepository.nameWithOwner,
+          url: safeRepository.url,
+          archived: repository.isArchived,
+          empty: repository.isEmpty,
+          description: repository.description,
+          license: repository.licenseInfo,
+          pushedAt: repository.pushedAt,
+          rootEntries: repository.rootTree?.entries,
+          githubEntries: repository.githubTree?.entries,
+          docsEntries: repository.docsTree?.entries,
+          queryIncomplete: Boolean(page.errors?.length),
+        }, evaluatedAt),
+      );
+
       const languageConnection = repository.languages;
-      const entries = languageConnection?.edges ? languageEntries(languageConnection.edges) : null;
+      const entries = languageConnection?.edges
+        ? languageEntries(languageConnection.edges)
+        : null;
       if (languageConnection?.pageInfo?.hasNextPage) {
         repositoriesNotAnalyzed.push({
           nameWithOwner: safeRepository.nameWithOwner,
@@ -253,18 +370,30 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
         continue;
       }
 
-      const repositoryBytes = entries.reduce((total, entry) => total + entry.bytes, 0);
+      const repositoryBytes = entries.reduce(
+        (total, entry) => total + entry.bytes,
+        0,
+      );
       if (repositoryBytes !== languageConnection.totalSize) {
         repositoriesNotAnalyzed.push({
           nameWithOwner: safeRepository.nameWithOwner,
-          reason: "The returned language byte total did not match GitHub's repository total.",
+          reason:
+            "The returned language byte total did not match GitHub's repository total.",
         });
         continue;
       }
 
-      const analyzedRepository = { ...safeRepository, totalLanguageBytes: languageConnection.totalSize, languages: entries };
+      const analyzedRepository = {
+        ...safeRepository,
+        totalLanguageBytes: languageConnection.totalSize,
+        languages: entries,
+      };
       repositories.set(analyzedRepository.nameWithOwner, analyzedRepository);
-      for (const entry of entries) languageBytes.set(entry.name, (languageBytes.get(entry.name) ?? 0) + entry.bytes);
+      for (const entry of entries)
+        languageBytes.set(
+          entry.name,
+          (languageBytes.get(entry.name) ?? 0) + entry.bytes,
+        );
     }
 
     const pageInfo = connection.pageInfo;
@@ -273,43 +402,81 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
       break;
     }
     if (!pageInfo.endCursor || pageInfo.endCursor === cursor) {
-      coverageNotes.add("GitHub pagination stopped before the final repository page.");
+      coverageNotes.add(
+        "GitHub pagination stopped before the final repository page.",
+      );
       break;
     }
     cursor = pageInfo.endCursor;
   }
 
   if (pagesFetched >= MAX_REPOSITORY_PAGES && !paginationComplete) {
-    coverageNotes.add(`Analysis stopped at the ${MAX_REPOSITORY_PAGES}-page safety limit.`);
+    coverageNotes.add(
+      `Analysis stopped at the ${MAX_REPOSITORY_PAGES}-page safety limit.`,
+    );
   }
   if (repositoriesNotAnalyzed.length) {
-    coverageNotes.add(`${repositoriesNotAnalyzed.length} eligible repositories could not be fully analyzed; see the repository list.`);
+    coverageNotes.add(
+      `${repositoriesNotAnalyzed.length} eligible repositories could not be fully analyzed; see the repository list.`,
+    );
   }
-  if (partialGraphQLErrors) coverageNotes.add("Repository counts and language percentages may be incomplete.");
+  if (partialGraphQLErrors)
+    coverageNotes.add(
+      "Repository counts and language percentages may be incomplete.",
+    );
 
   const successfullyAnalyzedRepositories = repositories.size;
-  const unresolvedRepositoryCount = totalEligibleRepositories === null
-    ? null
-    : Math.max(0, totalEligibleRepositories - successfullyAnalyzedRepositories - repositoriesNotAnalyzed.length);
+  const unresolvedRepositoryCount =
+    totalEligibleRepositories === null
+      ? null
+      : Math.max(
+          0,
+          totalEligibleRepositories -
+            successfullyAnalyzedRepositories -
+            repositoriesNotAnalyzed.length,
+        );
   if (unresolvedRepositoryCount && unresolvedRepositoryCount > 0) {
-    coverageNotes.add(`${unresolvedRepositoryCount} eligible repositories were not returned in analyzed pages.`);
+    coverageNotes.add(
+      `${unresolvedRepositoryCount} eligible repositories were not returned in analyzed pages.`,
+    );
   }
-  const totalRepositoriesNotAnalyzed = unresolvedRepositoryCount === null
-    ? null
-    : repositoriesNotAnalyzed.length + unresolvedRepositoryCount;
-  const totalLanguageBytes = [...languageBytes.values()].reduce((total, bytes) => total + bytes, 0);
+  const totalRepositoriesNotAnalyzed =
+    unresolvedRepositoryCount === null
+      ? null
+      : repositoriesNotAnalyzed.length + unresolvedRepositoryCount;
+  const totalLanguageBytes = [...languageBytes.values()].reduce(
+    (total, bytes) => total + bytes,
+    0,
+  );
   const languages = [...languageBytes.entries()]
-    .map(([name, bytes]) => ({ name, bytes, percentage: totalLanguageBytes ? (bytes / totalLanguageBytes) * 100 : 0 }))
-    .sort((left, right) => right.bytes - left.bytes || left.name.localeCompare(right.name));
+    .map(([name, bytes]) => ({
+      name,
+      bytes,
+      percentage: totalLanguageBytes ? (bytes / totalLanguageBytes) * 100 : 0,
+    }))
+    .sort(
+      (left, right) =>
+        right.bytes - left.bytes || left.name.localeCompare(right.name),
+    );
   const analyzedRepositoryList = [...repositories.values()]
     .map((repository) => ({
       ...repository,
       languages: repository.languages.map((language) => ({
         ...language,
-        percentage: repository.totalLanguageBytes ? (language.bytes / repository.totalLanguageBytes) * 100 : 0,
+        percentage: repository.totalLanguageBytes
+          ? (language.bytes / repository.totalLanguageBytes) * 100
+          : 0,
       })),
     }))
-    .sort((left, right) => left.nameWithOwner.localeCompare(right.nameWithOwner));
+    .sort((left, right) =>
+      left.nameWithOwner.localeCompare(right.nameWithOwner),
+    );
+  const repositoryHealth: RepositoryHealthSummary = summarizeRepositoryHealth(
+    [...repositoryHealthRecords.values()],
+    totalEligibleRepositories,
+    paginationComplete,
+    partialGraphQLErrors,
+  );
 
   return {
     login,
@@ -321,21 +488,28 @@ async function fetchPublicLanguageIntelligence(login: string): Promise<LanguageI
     totalLanguageBytes,
     languages,
     repositories: analyzedRepositoryList,
-    coverageComplete: paginationComplete && !partialGraphQLErrors && totalRepositoriesNotAnalyzed === 0,
+    repositoryHealth,
+    coverageComplete:
+      paginationComplete &&
+      !partialGraphQLErrors &&
+      totalRepositoriesNotAnalyzed === 0,
     coverageNotes: [...coverageNotes],
   };
 }
 
 const getCachedPublicLanguageIntelligence = unstable_cache(
   async (login: string) => fetchPublicLanguageIntelligence(login),
-  ["github-public-language-intelligence-v1"],
+  ["github-public-repository-intelligence-v2"],
   { revalidate: 300 },
 );
 
 export async function getPublicLanguageIntelligence(username: string) {
   const login = username.trim();
   if (!isValidGitHubLogin(login)) {
-    throw new GitHubLanguageIntelligenceError("Username must be a valid GitHub login.", 400);
+    throw new GitHubLanguageIntelligenceError(
+      "Username must be a valid GitHub login.",
+      400,
+    );
   }
   return getCachedPublicLanguageIntelligence(login.toLowerCase());
 }
