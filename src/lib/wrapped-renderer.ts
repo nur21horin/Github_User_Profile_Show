@@ -71,16 +71,16 @@ function drawSceneContent(ctx: CanvasRenderingContext2D, data: WrappedData, scen
     text(ctx, intro ? "YOUR YEAR IN CODE" : "THAT WAS YOUR YEAR", cx, height * 0.61, height * 0.04, "#a7f3d0", 700);
     text(ctx, `@${data.username}`, cx, height * 0.7, height * 0.085, "#ffffff", 800);
     text(ctx, String(data.year), cx, height * 0.8, height * 0.055, "#c4b5fd", 700);
-    if (!intro) text(ctx, `${format(data.commitsFound)} observed commits · ${format(data.publicRepositoryCount)} public repos`, cx, height * 0.89, height * 0.023, "#d7e2eb", 500);
+    if (!intro) text(ctx, `${data.activityAvailable ? `${format(data.commitsFound)} observed commits` : "commit data unavailable"} · ${format(data.publicRepositoryCount)} public repos`, cx, height * 0.89, height * 0.023, "#d7e2eb", 500);
   } else if (scene === 1) {
     text(ctx, "CODING JOURNEY", cx, height * 0.12, height * 0.036, "#a7f3d0", 700);
-    text(ctx, format(data.commitsFound), cx, height * 0.34, height * 0.15, "#ffffff", 800);
-    text(ctx, "observed authored commits", cx, height * 0.46, height * 0.035, "#cbd5e1", 500);
+    text(ctx, data.activityAvailable ? format(data.commitsFound) : "Unavailable", cx, height * 0.34, height * 0.15, "#ffffff", 800);
+    text(ctx, data.activityAvailable ? "observed authored commits" : "public commit data was not returned", cx, height * 0.46, height * 0.035, "#cbd5e1", 500);
     text(ctx, `Across ${data.repositoriesScanned} scanned public repositories`, cx, height * 0.54, height * 0.025, "#93a4b7", 500);
     const chartX = pad * 1.15; const chartY = height * 0.68; const chartW = width - chartX * 2; const chartH = height * 0.17;
     const max = Math.max(1, ...data.monthlyCommits);
     const activeMonthIndex = data.mostActiveMonth ? ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].indexOf(data.mostActiveMonth.label) : -1;
-    data.monthlyCommits.forEach((count, index) => {
+    if (data.activityAvailable) data.monthlyCommits.forEach((count, index) => {
       const gap = chartW * 0.014; const barW = (chartW - gap * 11) / 12; const barH = Math.max(height * 0.008, (count / max) * chartH);
       rounded(ctx, chartX + index * (barW + gap), chartY + chartH - barH, barW, barH, Math.min(10, barW / 3), index === activeMonthIndex && count ? "#34d399" : "#38bdf8");
     });
@@ -96,18 +96,18 @@ function drawSceneContent(ctx: CanvasRenderingContext2D, data: WrappedData, scen
     const startX = cx - gridW / 2;
     const startY = height * (portrait ? 0.38 : 0.39);
     const max = Math.max(1, ...data.days.map((day) => day.count));
-    data.days.forEach((day, index) => {
+    if (data.activityAvailable) data.days.forEach((day, index) => {
       const date = new Date(`${day.date}T00:00:00Z`);
       const col = Math.floor((index + janDay) / 7); const row = date.getUTCDay();
       const level = day.count ? Math.max(0.22, Math.sqrt(day.count / max)) : 0;
       ctx.fillStyle = day.count ? `rgba(52,211,153,${0.22 + level * 0.78})` : "rgba(255,255,255,.07)";
       ctx.beginPath(); ctx.roundRect(startX + col * (cell + gap), startY + row * (cell + gap), cell, cell, Math.max(2, cell * 0.2)); ctx.fill();
     });
-    text(ctx, `${format(data.commitsFound)} commits found · ${[...new Set(data.days.filter((day) => day.count).map((day) => day.date))].length} active days`, cx, height * 0.68, height * 0.032, "#dbeafe", 600);
-    text(ctx, "Empty squares may include activity outside the scanned public repositories.", cx, height * 0.77, height * 0.022, "#9aabba", 400);
+    text(ctx, data.activityAvailable ? `${format(data.commitsFound)} observed commits · ${[...new Set(data.days.filter((day) => day.count).map((day) => day.date))].length} observed active days` : "Public commit activity unavailable", cx, height * 0.68, height * 0.032, "#dbeafe", 600);
+    text(ctx, data.activityAvailable ? "Empty squares may include activity outside the scanned public repositories." : "No contribution or commit count has been inferred.", cx, height * 0.77, height * 0.022, "#9aabba", 400);
   } else if (scene === 3) {
     text(ctx, "CONSISTENCY", cx, height * 0.13, height * 0.036, "#a7f3d0", 700);
-    text(ctx, data.longestObservedStreak ? `${data.longestObservedStreak} days` : "No streak found", cx, height * 0.43, height * 0.12, "#ffffff", 800);
+    text(ctx, !data.activityAvailable ? "Unavailable" : data.longestObservedStreak ? `${data.longestObservedStreak} days` : "No streak found", cx, height * 0.43, height * 0.12, "#ffffff", 800);
     text(ctx, "longest observed commit streak", cx, height * 0.56, height * 0.035, "#cbd5e1", 500);
     text(ctx, "Calculated from dates returned by the scanned public repositories.", cx, height * 0.68, height * 0.022, "#9aabba", 400);
   } else if (scene === 4) {
@@ -141,7 +141,7 @@ function drawSceneContent(ctx: CanvasRenderingContext2D, data: WrappedData, scen
     numberCard(ctx, rightX - width * 0.42, height * 0.28, width * 0.42, "Most active weekday", data.mostActiveWeekday ? `${data.mostActiveWeekday.label} · ${format(data.mostActiveWeekday.commits)}` : "Unavailable", "#a78bfa");
     const chartX = pad; const chartY = height * 0.65; const chartW = width - pad * 2; const chartH = height * 0.14;
     const max = Math.max(1, ...data.weekdayCommits);
-    data.weekdayCommits.forEach((count, index) => {
+    if (data.activityAvailable) data.weekdayCommits.forEach((count, index) => {
       const gap = chartW * 0.025; const barW = (chartW - gap * 6) / 7; const barH = Math.max(height * 0.006, count / max * chartH);
       rounded(ctx, chartX + index * (barW + gap), chartY + chartH - barH, barW, barH, Math.min(10, barW / 3), COLORS[index]);
       text(ctx, ["S", "M", "T", "W", "T", "F", "S"][index], chartX + index * (barW + gap) + barW / 2, chartY + chartH + height * 0.035, height * 0.018, "#9aabba", 500);

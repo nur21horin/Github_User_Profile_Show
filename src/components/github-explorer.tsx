@@ -13,6 +13,8 @@ import { DeveloperIntelligence } from "@/components/developer-intelligence";
 import { CareerReadinessAnalyzer } from "@/components/career-readiness-analyzer";
 import { ComplexityAnalyzer } from "@/components/complexity-analyzer";
 import { ProfileCardGenerator } from "@/components/profile-card-generator";
+import { getWrappedCache } from "@/lib/wrapped-cache";
+import { primeWrappedDashboardProfile } from "@/lib/github-wrapped";
 
 const STORAGE_KEY = "gh-usersearch-saved-v1";
 
@@ -76,6 +78,7 @@ export function GitHubExplorer() {
         return;
       }
       const payload = json as GitHubProfilePayload;
+      await primeWrappedDashboardProfile(getWrappedCache(), payload.user, payload.allRepos);
       setData(payload);
       setRateLimit(payload.rateLimit);
     } catch {

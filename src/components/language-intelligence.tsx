@@ -5,6 +5,8 @@ import type {
   RepositoryLanguageEntry,
 } from "@/lib/types/language-intelligence";
 import { RepositoryHealthDashboard } from "@/components/repository-health-dashboard";
+import { getWrappedCache } from "@/lib/wrapped-cache";
+import { primeWrappedDashboardLanguages } from "@/lib/github-wrapped";
 import { useEffect, useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 
@@ -92,9 +94,11 @@ export function LanguageIntelligence({ username }: { username: string }) {
               : "Language analysis failed.",
           );
         }
+        const languageData = result as LanguageIntelligenceData;
+        await primeWrappedDashboardLanguages(getWrappedCache(), languageData.login, languageData.repositories);
         setRequestState({
           key: requestKey,
-          data: result as LanguageIntelligenceData,
+          data: languageData,
           error: null,
         });
       } catch (requestError) {
