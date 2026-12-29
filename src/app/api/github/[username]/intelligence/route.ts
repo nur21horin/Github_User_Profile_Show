@@ -4,10 +4,24 @@ import { fetchMonthlyCommitAnalytics } from "@/lib/github-analytics";
 import { getPublicLanguageIntelligence } from "@/lib/github-language-intelligence";
 import { NextResponse } from "next/server";
 
-const SYSTEM_PROMPT = `You are an evidence-based developer profile analyst. Analyze only the supplied public GitHub evidence. Never infer competence, seniority, employment, or intent from repository names or activity counts. Clearly distinguish direct observations from cautious patterns. Mention the evidence scope and any unavailable data. Return concise Markdown with exactly these headings: Profile summary; Evidence-based strengths; Primary programming languages; Project patterns; Areas with insufficient evidence; Recommendations. Every strength and project pattern must cite concrete supplied metrics or repository examples. Recommendations must be practical and proportionate to the evidence.`;
+const PROFILE_PROMPT = `You are an evidence-based developer profile analyst. Analyze only the supplied public GitHub evidence. Never infer competence, seniority, employment, or intent from repository names or activity counts. Clearly distinguish direct observations from cautious patterns. Mention the evidence scope and any unavailable data. Return concise Markdown with exactly these headings: Profile summary; Evidence-based strengths; Primary programming languages; Project patterns; Areas with insufficient evidence; Recommendations. Every strength and project pattern must cite concrete supplied metrics or repository examples. Recommendations must be practical and proportionate to the evidence.`;
+
+const CAREER_PATHS = ["Frontend Developer", "Backend Developer", "Full Stack Developer", "AI/ML Engineer", "Data Scientist"] as const;
+type CareerPath = (typeof CAREER_PATHS)[number];
+
+function careerPrompt(path: CareerPath) {
+  return `You are an evidence-based career readiness analyst. Evaluate this public GitHub evidence for the selected path: ${path}. Use only the supplied evidence. Do not claim a person is qualified or unqualified and do not infer employment, seniority, or real-world proficiency. Compare evidence to common public project signals for the path, while saying that repository evidence is incomplete. Distinguish demonstrated evidence from missing evidence; absence from GitHub does not prove absence of a skill. Make every demonstrated skill cite a specific language, repository, project detail, or activity metric. Suggest 3 practical portfolio projects targeted to gaps. Return concise Markdown with exactly these headings: Role fit overview; Demonstrated skills; Missing evidence; Suggested projects; Next steps. Keep recommendations specific and achievable.`;
+}
 
 export async function POST(_request: Request, context: { params: Promise<{ username: string }> }) {
   const { username } = await context.params;
+  let careerPath: CareerPath | null = null;
+  try {
+    const body = await _request.json() as { careerPath?: unknown };
+    if (typeof body.careerPath === "string" && CAREER_PATHS.includes(body.careerPath as CareerPath)) careerPath = body.careerPath as CareerPath;
+  } catch {
+    // An empty body requests the general profile analysis.
+  }
   const profileResult = await fetchGitHubProfile(username);
   if (!profileResult.ok) return NextResponse.json({ error: profileResult.message }, { status: profileResult.status });
 
@@ -58,8 +72,8 @@ export async function POST(_request: Request, context: { params: Promise<{ usern
     const completion = await groq.chat.completions.create({
       model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
       messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: `Analyze this public GitHub evidence. Keep the result useful and concise.\n\n${JSON.stringify(evidence)}` },
+        { role: "system", content: careerPath ? careerPrompt(careerPath) : PROFILE_PROMPT },
+        { role: "user", content: `${careerPath ? `Analyze readiness evidence for ${careerPath}.` : "Analyze this public GitHub evidence."} Keep the result useful and concise.\n\n${JSON.stringify(evidence)}` },
       ],
       temperature: 0.2,
       max_tokens: 1400,

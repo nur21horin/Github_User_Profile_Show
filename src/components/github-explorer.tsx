@@ -10,6 +10,9 @@ import { LanguageIntelligence } from "@/components/language-intelligence";
 import { GitHubProfileSkeleton } from "@/components/github-skeleton";
 import { RateLimitBanner } from "@/components/rate-limit-banner";
 import { DeveloperIntelligence } from "@/components/developer-intelligence";
+import { CareerReadinessAnalyzer } from "@/components/career-readiness-analyzer";
+import { ComplexityAnalyzer } from "@/components/complexity-analyzer";
+import { ProfileCardGenerator } from "@/components/profile-card-generator";
 
 const STORAGE_KEY = "gh-usersearch-saved-v1";
 
@@ -190,8 +193,11 @@ export function GitHubExplorer() {
             onSave={toggleSave}
             saved={savedSet.has(data.user.login.toLowerCase())}
           />
+          <ProfileCardGenerator user={data.user} repositories={data.allRepos} />
           <LanguageIntelligence username={data.user.login} />
           <DeveloperIntelligence username={data.user.login} />
+          <CareerReadinessAnalyzer username={data.user.login} />
+          <ComplexityAnalyzer username={data.user.login} repositories={data.allRepos} />
         </>
       )}
 

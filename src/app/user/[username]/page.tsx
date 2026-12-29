@@ -2,6 +2,9 @@ import { RepositoryHealthDashboard } from "@/components/repository-health-dashbo
 import { MonthlyCommitAnalytics } from "@/components/monthly-commit-analytics";
 import { ShareProfileLink } from "@/components/share-profile-link";
 import { DeveloperIntelligence } from "@/components/developer-intelligence";
+import { CareerReadinessAnalyzer } from "@/components/career-readiness-analyzer";
+import { ComplexityAnalyzer } from "@/components/complexity-analyzer";
+import { ProfileCardGenerator } from "@/components/profile-card-generator";
 import { fetchGitHubProfile } from "@/lib/github";
 import { getPublicLanguageIntelligence, GitHubLanguageIntelligenceError } from "@/lib/github-language-intelligence";
 import type { Metadata } from "next";
@@ -50,7 +53,7 @@ export default async function PublicDeveloperProfile({ params }: PageProps) {
     <main className="mx-auto min-h-screen w-full max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/" className="text-sm font-semibold text-slate-700 hover:text-[#167f70] dark:text-slate-200">GitHub Usersearch</Link>
-        <div className="flex gap-2"><ShareProfileLink username={user.login} /><a href={`https://github.com/${user.login}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-white dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5">View GitHub profile ↗</a></div>
+        <div className="flex flex-wrap gap-2"><ShareProfileLink username={user.login} /><Link href={`/wrapped?username=${encodeURIComponent(user.login)}`} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Create Wrapped</Link><a href={`https://github.com/${user.login}`} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-white dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5">View GitHub profile ↗</a></div>
       </header>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 shadow-sm dark:border-white/10 dark:bg-[#1E293B]/85">
@@ -77,8 +80,13 @@ export default async function PublicDeveloperProfile({ params }: PageProps) {
         {allRepos.length ? <ul className="mt-3 grid gap-2 sm:grid-cols-2">{allRepos.slice(0, 12).map((repository) => <li key={repository.id}><a href={repository.html_url} target="_blank" rel="noreferrer" className="block h-full rounded-xl border border-slate-200 p-3 transition hover:border-[#167f70]/50 dark:border-white/10"><span className="flex items-center justify-between gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100"><span className="truncate">{repository.name}</span><span className="shrink-0 text-xs text-amber-600">★ {repository.stargazers_count}</span></span>{repository.description && <span className="mt-1 line-clamp-2 block text-xs text-slate-500 dark:text-slate-400">{repository.description}</span>}<span className="mt-2 block text-[10px] text-slate-500 dark:text-slate-400">{repository.language || "Language not specified"}</span></a></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">No public repositories found.</p>}
       </section>
 
+      <ProfileCardGenerator user={user} repositories={allRepos} languages={intelligence?.languages ?? []} />
+
+      <ComplexityAnalyzer username={user.login} repositories={allRepos} />
+
       <MonthlyCommitAnalytics username={user.login} />
       <DeveloperIntelligence username={user.login} />
+      <CareerReadinessAnalyzer username={user.login} />
 
       {intelligence ? <>
         <section className="rounded-2xl border border-slate-200/80 bg-white/90 p-5 shadow-sm dark:border-white/10 dark:bg-[#1E293B]/85">

@@ -76,6 +76,12 @@ export function GitHubProfilePanel({ data, onSave, saved }: Props) {
               >
                 Share profile
               </Link>
+              <Link
+                href={`/wrapped?username=${encodeURIComponent(user.login)}`}
+                className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/20 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70"
+              >
+                Make Wrapped
+              </Link>
               <button
                 type="button"
                 onClick={onSave}
