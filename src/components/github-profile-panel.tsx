@@ -70,6 +70,12 @@ export function GitHubProfilePanel({ data, onSave, saved }: Props) {
               >
                 @{user.login}
               </Link>
+              <Link
+                href={`/user/${encodeURIComponent(user.login)}`}
+                className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-medium text-sky-800 transition hover:bg-sky-100 dark:border-sky-500/20 dark:bg-sky-950/40 dark:text-sky-200 dark:hover:bg-sky-950/70"
+              >
+                Share profile
+              </Link>
               <button
                 type="button"
                 onClick={onSave}

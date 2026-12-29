@@ -1,49 +1,31 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import Groq, { APIError } from "groq-sdk";
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-const MOCK_REPLY =
-  "This is a **mock response** because `GEMINI_API_KEY` is not set. Add your Google AI Studio key to `.env.local` as `GEMINI_API_KEY`, then restart the dev server.\n\nTry questions like “Explain React hooks” or “What is Next.js?” once configured.";
+const GROQ_SYSTEM_PROMPT =
+  "You are a concise, accurate coding and general assistant. Use markdown for code blocks when helpful.";
 
-function encodeStream(chunks: string[]) {
-  const encoder = new TextEncoder();
-  return new ReadableStream({
-    async start(controller) {
-      for (const part of chunks) {
-        controller.enqueue(encoder.encode(part));
-        await new Promise((r) => setTimeout(r, 18));
-      }
-      controller.close();
-    },
-  });
-}
-
-function mockStream(userText: string) {
-  const chunks = (MOCK_REPLY + `\n\n_(Echo: ${userText.slice(0, 120)}${userText.length > 120 ? "…" : ""})_`).split(" ");
-  return encodeStream(chunks.map((w, i) => (i === 0 ? w : " " + w)));
-}
-
-function toGeminiHistory(messages: ChatMessage[]) {
-  const history: { role: "user" | "model"; parts: { text: string }[] }[] = [];
-  for (let i = 0; i < messages.length - 1; i++) {
-    const m = messages[i];
-    if (m.role === "user") history.push({ role: "user", parts: [{ text: m.content }] });
-    else if (m.role === "assistant") history.push({ role: "model", parts: [{ text: m.content }] });
+function toGroqMessages(messages: ChatMessage[]) {
+  const history: { role: "system" | "user" | "assistant"; content: string }[] = [
+    { role: "system", content: GROQ_SYSTEM_PROMPT },
+  ];
+  for (const m of messages) {
+    if (m.role === "user" || m.role === "assistant") history.push({ role: m.role, content: m.content });
   }
   return history;
 }
 
-function textStreamFromGeminiStream(stream: AsyncIterable<{ text: () => string }>) {
+function textStreamFromGroqStream(stream: AsyncIterable<{ choices: { delta: { content?: string | null } }[] }>) {
   const encoder = new TextEncoder();
   return new ReadableStream({
     async start(controller) {
       try {
         for await (const chunk of stream) {
-          const text = chunk.text();
+          const text = chunk.choices[0]?.delta?.content ?? "";
           if (text) controller.enqueue(encoder.encode(text));
         }
       } catch (e) {
-        controller.enqueue(encoder.encode(`\n\n_Error: ${e instanceof Error ? e.message : "Gemini stream failed"}_`));
+        controller.enqueue(encoder.encode(`\n\n_Error: ${e instanceof Error ? e.message : "Groq stream failed"}_`));
       } finally {
         controller.close();
       }
@@ -52,43 +34,52 @@ function textStreamFromGeminiStream(stream: AsyncIterable<{ text: () => string }
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json()) as { messages?: ChatMessage[] };
-  const raw = body.messages?.filter((m) => m.content && (m.role === "user" || m.role === "assistant")) ?? [];
+  let body: { messages?: ChatMessage[] };
+  try {
+    body = (await req.json()) as { messages?: ChatMessage[] };
+  } catch {
+    return Response.json({ error: "Invalid JSON request body" }, { status: 400 });
+  }
+
+  const raw =
+    body.messages?.filter(
+      (m) => typeof m.content === "string" && m.content.trim() && (m.role === "user" || m.role === "assistant"),
+    ) ?? [];
 
   if (!raw.length) {
-    return new Response(JSON.stringify({ error: "messages required" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
+    return Response.json({ error: "messages required" }, { status: 400 });
   }
 
   const last = raw[raw.length - 1];
   if (last.role !== "user") {
-    return new Response(JSON.stringify({ error: "last message must be from user" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
+    return Response.json({ error: "last message must be from user" }, { status: 400 });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+  const apiKey = (process.env.GROQ_API_KEY ?? process.env.GROQ_API)?.trim();
   if (!apiKey) {
-    return new Response(mockStream(last.content), {
+    return Response.json(
+      { error: "Groq is not configured. Set GROQ_API_KEY in the project-root .env.local file and restart the server." },
+      { status: 503 },
+    );
+  }
+
+  const groq = new Groq({ apiKey });
+  const model = process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile";
+
+  try {
+    const stream = await groq.chat.completions.create({
+      model,
+      messages: toGroqMessages(raw),
+      stream: true,
+    });
+
+    return new Response(textStreamFromGroqStream(stream), {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Groq request failed";
+    const status = error instanceof APIError && error.status ? error.status : 502;
+    console.error("Groq chat request failed:", message);
+    return Response.json({ error: message }, { status });
   }
-
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({
-    model: process.env.GEMINI_MODEL ?? "gemini-2.0-flash",
-    systemInstruction:
-      "You are a concise, accurate coding and general assistant. Use markdown for code blocks when helpful.",
-  });
-
-  const history = toGeminiHistory(raw);
-  const chat = model.startChat({ history });
-  const result = await chat.sendMessageStream(last.content);
-
-  return new Response(textStreamFromGeminiStream(result.stream), {
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
-  });
 }

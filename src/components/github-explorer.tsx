@@ -9,6 +9,7 @@ import { GitHubProfilePanel } from "@/components/github-profile-panel";
 import { LanguageIntelligence } from "@/components/language-intelligence";
 import { GitHubProfileSkeleton } from "@/components/github-skeleton";
 import { RateLimitBanner } from "@/components/rate-limit-banner";
+import { DeveloperIntelligence } from "@/components/developer-intelligence";
 
 const STORAGE_KEY = "gh-usersearch-saved-v1";
 
@@ -35,7 +36,9 @@ export function GitHubExplorer() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GitHubProfilePayload | null>(null);
-  const [rateLimit, setRateLimit] = useState<GitHubProfilePayload["rateLimit"] | null>(null);
+  const [rateLimit, setRateLimit] = useState<
+    GitHubProfilePayload["rateLimit"] | null
+  >(null);
   const [saved, setSaved] = useState<SavedEntry[]>([]);
 
   useEffect(() => {
@@ -43,7 +46,10 @@ export function GitHubExplorer() {
     return () => window.clearTimeout(t);
   }, []);
 
-  const savedSet = useMemo(() => new Set(saved.map((s) => s.login.toLowerCase())), [saved]);
+  const savedSet = useMemo(
+    () => new Set(saved.map((s) => s.login.toLowerCase())),
+    [saved],
+  );
 
   const load = useCallback(async (username: string) => {
     const u = username.trim();
@@ -57,7 +63,10 @@ export function GitHubExplorer() {
     setRateLimit(null);
     try {
       const res = await fetch(`/api/github/${encodeURIComponent(u)}`);
-      const json = (await res.json()) as { error?: string; rateLimit?: GitHubProfilePayload["rateLimit"] } & Partial<GitHubProfilePayload>;
+      const json = (await res.json()) as {
+        error?: string;
+        rateLimit?: GitHubProfilePayload["rateLimit"];
+      } & Partial<GitHubProfilePayload>;
       if (!res.ok) {
         setError(json.error || "Request failed");
         if (json.rateLimit) setRateLimit(json.rateLimit);
@@ -88,10 +97,10 @@ export function GitHubExplorer() {
     if (exists) {
       next = saved.filter((s) => s.login.toLowerCase() !== login.toLowerCase());
     } else {
-      next = [{ login: data.user.login, avatar_url: data.user.avatar_url }, ...saved.filter((s) => s.login.toLowerCase() !== login.toLowerCase())].slice(
-        0,
-        12
-      );
+      next = [
+        { login: data.user.login, avatar_url: data.user.avatar_url },
+        ...saved.filter((s) => s.login.toLowerCase() !== login.toLowerCase()),
+      ].slice(0, 12);
     }
     setSaved(next);
     writeSaved(next);
@@ -100,8 +109,12 @@ export function GitHubExplorer() {
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-zinc-200/80 bg-white/90 p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/70">
-        <h2 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">GitHub profile</h2>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Search any public GitHub user. Data comes from the GitHub REST API.</p>
+        <h2 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+          GitHub profile
+        </h2>
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+          Search any public GitHub user. Data comes from the GitHub REST API.
+        </p>
         <form
           className="mt-4 flex flex-col gap-3 sm:flex-row"
           onSubmit={(e) => {
@@ -128,7 +141,9 @@ export function GitHubExplorer() {
 
         {saved.length > 0 && (
           <div className="mt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-500">Saved</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-500">
+              Saved
+            </p>
             <div className="mt-2 flex flex-wrap gap-2">
               {saved.map((s) => (
                 <button
@@ -141,7 +156,14 @@ export function GitHubExplorer() {
                   className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-1 pr-3 text-xs font-medium text-zinc-800 transition hover:border-sky-300 hover:bg-white dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-sky-500/40 dark:hover:bg-zinc-800"
                 >
                   <span className="relative h-7 w-7 overflow-hidden rounded-full">
-                    <Image src={s.avatar_url} alt="" fill className="object-cover" sizes="28px" aria-hidden />
+                    <Image
+                      src={s.avatar_url}
+                      alt=""
+                      fill
+                      className="object-cover"
+                      sizes="28px"
+                      aria-hidden
+                    />
                   </span>
                   {s.login}
                 </button>
@@ -169,6 +191,7 @@ export function GitHubExplorer() {
             saved={savedSet.has(data.user.login.toLowerCase())}
           />
           <LanguageIntelligence username={data.user.login} />
+          <DeveloperIntelligence username={data.user.login} />
         </>
       )}
 

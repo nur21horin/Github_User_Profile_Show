@@ -1,7 +1,11 @@
 import "server-only";
 
 import { TOP_REPO_COUNT } from "@/lib/constants";
-import type { GitHubProfilePayload, GitHubRepo, GitHubUser } from "@/lib/types/github";
+import type {
+  GitHubProfilePayload,
+  GitHubRepo,
+  GitHubUser,
+} from "@/lib/types/github";
 
 const USER_AGENT = "GitHubUsersearch/1.0 (Next.js; +https://github.com)";
 
@@ -52,7 +56,10 @@ function toPublicUser(value: Record<string, unknown>): GitHubUser {
   };
 }
 
-function toPublicOwnedRepository(repository: GitHubRepoResponse, login: string): GitHubRepo | null {
+function toPublicOwnedRepository(
+  repository: GitHubRepoResponse,
+  login: string,
+): GitHubRepo | null {
   if (
     repository.visibility?.toUpperCase() !== "PUBLIC" ||
     repository.owner?.login?.toLowerCase() !== login.toLowerCase() ||
@@ -74,23 +81,34 @@ function toPublicOwnedRepository(repository: GitHubRepoResponse, login: string):
   };
 }
 
-async function fetchAllUserRepos(login: string): Promise<{ repos: GitHubRepo[]; rate: ReturnType<typeof parseGitHubRateLimit> }> {
+async function fetchAllUserRepos(
+  login: string,
+): Promise<{
+  repos: GitHubRepo[];
+  rate: ReturnType<typeof parseGitHubRateLimit>;
+}> {
   const collected: GitHubRepo[] = [];
-  let lastRate = { remaining: null as number | null, limit: null as number | null, reset: null as number | null };
+  let lastRate = {
+    remaining: null as number | null,
+    limit: null as number | null,
+    reset: null as number | null,
+  };
 
   for (let page = 1; page <= MAX_REPO_PAGES; page++) {
     const res = await fetch(
       `https://api.github.com/users/${encodeURIComponent(login)}/repos?per_page=100&page=${page}&type=owner&visibility=public&sort=updated&direction=desc`,
-      { headers: githubApiHeaders(), next: { revalidate: 60 } }
+      { headers: githubApiHeaders(), next: { revalidate: 60 } },
     );
     lastRate = parseGitHubRateLimit(res);
     if (!res.ok) break;
     const chunk = (await res.json()) as GitHubRepoResponse[];
     if (!chunk.length) break;
-    collected.push(...chunk.flatMap((repository) => {
-      const safeRepository = toPublicOwnedRepository(repository, login);
-      return safeRepository ? [safeRepository] : [];
-    }));
+    collected.push(
+      ...chunk.flatMap((repository) => {
+        const safeRepository = toPublicOwnedRepository(repository, login);
+        return safeRepository ? [safeRepository] : [];
+      }),
+    );
     if (chunk.length < 100) break;
   }
 
@@ -98,17 +116,33 @@ async function fetchAllUserRepos(login: string): Promise<{ repos: GitHubRepo[]; 
 }
 
 export async function fetchGitHubProfile(
-  username: string
-): Promise<{ ok: true; data: GitHubProfilePayload } | { ok: false; status: number; message: string; rateLimit: GitHubProfilePayload["rateLimit"] }> {
+  username: string,
+): Promise<
+  | { ok: true; data: GitHubProfilePayload }
+  | {
+      ok: false;
+      status: number;
+      message: string;
+      rateLimit: GitHubProfilePayload["rateLimit"];
+    }
+> {
   const trimmed = username.trim();
   if (!trimmed) {
-    return { ok: false, status: 400, message: "Username is required", rateLimit: { remaining: null, limit: null, reset: null } };
+    return {
+      ok: false,
+      status: 400,
+      message: "Username is required",
+      rateLimit: { remaining: null, limit: null, reset: null },
+    };
   }
 
-  const userRes = await fetch(`https://api.github.com/users/${encodeURIComponent(trimmed)}`, {
-    headers: githubApiHeaders(),
-    next: { revalidate: 60 },
-  });
+  const userRes = await fetch(
+    `https://api.github.com/users/${encodeURIComponent(trimmed)}`,
+    {
+      headers: githubApiHeaders(),
+      next: { revalidate: 60 },
+    },
+  );
   const rateLimit = parseGitHubRateLimit(userRes);
 
   if (userRes.status === 404) {
@@ -118,13 +152,21 @@ export async function fetchGitHubProfile(
     return {
       ok: false,
       status: 403,
-      message: rateLimit.remaining === 0 ? "GitHub API rate limit exceeded. Try again later or add GITHUB_TOKEN." : "Access denied by GitHub API.",
+      message:
+        rateLimit.remaining === 0
+          ? "GitHub API rate limit exceeded. Try again later or add GITHUB_TOKEN."
+          : "Access denied by GitHub API.",
       rateLimit,
     };
   }
   if (!userRes.ok) {
     const text = await userRes.text();
-    return { ok: false, status: userRes.status, message: text.slice(0, 200) || "GitHub request failed", rateLimit };
+    return {
+      ok: false,
+      status: userRes.status,
+      message: text.slice(0, 200) || "GitHub request failed",
+      rateLimit,
+    };
   }
 
   const user = toPublicUser((await userRes.json()) as Record<string, unknown>);
@@ -133,7 +175,10 @@ export async function fetchGitHubProfile(
 
   const sorted = rawList
     .filter((r) => !r.fork && !r.archived)
-    .sort((a, b) => b.stargazers_count - a.stargazers_count || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        b.stargazers_count - a.stargazers_count || a.name.localeCompare(b.name),
+    );
 
   const allRepos = sorted;
   const topRepos = sorted.slice(0, TOP_REPO_COUNT);

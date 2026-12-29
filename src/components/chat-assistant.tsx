@@ -39,10 +39,17 @@ export function ChatAssistant() {
       });
 
       if (!res.ok || !res.body) {
-        const errText = await res.text();
+        const responseText = await res.text();
+        let errorMessage = responseText || "The server returned an empty error response.";
+        try {
+          const errorBody = JSON.parse(responseText) as { error?: string };
+          if (errorBody.error) errorMessage = errorBody.error;
+        } catch {
+          // Keep the response text when the server did not return JSON.
+        }
         setMessages((m) => [
           ...m,
-          { id: crypto.randomUUID(), role: "assistant", content: `Could not get a reply (${res.status}): ${errText}` },
+          { id: crypto.randomUUID(), role: "assistant", content: `Could not get a reply (${res.status}): ${errorMessage}` },
         ]);
         return;
       }
@@ -79,11 +86,6 @@ export function ChatAssistant() {
     <div className="flex h-full min-h-[420px] flex-col rounded-2xl border border-zinc-200/80 bg-white/90 shadow-sm dark:border-zinc-800 dark:bg-zinc-950/70">
       <div className="border-b border-zinc-200/80 px-5 py-4 dark:border-zinc-800">
         <h2 className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">AI assistant</h2>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-          Ask coding or general questions. Powered by Google Gemini when{" "}
-          <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">GEMINI_API_KEY</code> is set in{" "}
-          <code className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">.env.local</code>; otherwise a local mock stream runs.
-        </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {EXAMPLES.map((ex) => (
             <button
