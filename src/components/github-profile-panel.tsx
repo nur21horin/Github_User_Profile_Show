@@ -3,6 +3,7 @@
 import type { GitHubProfilePayload, GitHubRepo } from "@/lib/types/github";
 import { TOP_REPO_COUNT } from "@/lib/constants";
 import { motion } from "framer-motion";
+import { MonthlyCommitAnalytics } from "@/components/monthly-commit-analytics";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -124,6 +125,8 @@ export function GitHubProfilePanel({ data, onSave, saved }: Props) {
           />
         </div>
       </div>
+
+      <MonthlyCommitAnalytics username={user.login} />
 
       <div>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">

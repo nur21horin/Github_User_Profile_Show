@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CompareUsers } from "@/components/compare-users";
 import { GitHubProfilePanel } from "@/components/github-profile-panel";
+import { LanguageIntelligence } from "@/components/language-intelligence";
 import { GitHubProfileSkeleton } from "@/components/github-skeleton";
 import { RateLimitBanner } from "@/components/rate-limit-banner";
 
@@ -160,12 +161,15 @@ export function GitHubExplorer() {
 
       {loading && <GitHubProfileSkeleton />}
       {!loading && data?.user && (
-        <GitHubProfilePanel
-          key={data.user.id}
-          data={data}
-          onSave={toggleSave}
-          saved={savedSet.has(data.user.login.toLowerCase())}
-        />
+        <>
+          <GitHubProfilePanel
+            key={data.user.id}
+            data={data}
+            onSave={toggleSave}
+            saved={savedSet.has(data.user.login.toLowerCase())}
+          />
+          <LanguageIntelligence username={data.user.login} />
+        </>
       )}
 
       <CompareUsers />
